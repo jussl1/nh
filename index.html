@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Starlight Garden - Sky Constellations</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body {
+            background: #020617;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', 'Poppins', 'Courier New', monospace;
+            overflow: hidden;
+            cursor: crosshair;
+        }
+
+        .garden-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        #skyCanvas {
+            z-index: 0;
+        }
+
+        #groundCanvas {
+            z-index: 1;
+        }
+
+        #flowerCanvas {
+            z-index: 2;
+            cursor: pointer;
+        }
+
+        #constellationCanvas {
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        .night-message {
+            position: absolute;
+            bottom: 25px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            color: rgba(230, 240, 255, 0.9);
+            font-size: 0.95rem;
+            letter-spacing: 2px;
+            font-weight: 400;
+            backdrop-filter: blur(10px);
+            background: rgba(0, 0, 0, 0.55);
+            width: fit-content;
+            margin: 0 auto;
+            padding: 10px 26px;
+            border-radius: 60px;
+            z-index: 10;
+            font-family: monospace;
+            pointer-events: none;
+            border: 1px solid rgba(255, 215, 150, 0.5);
+            box-shadow: 0 0 25px rgba(0, 0, 0, 0.4);
+            transition: all 0.3s ease;
+        }
+
+        .night-message span {
+            color: #ffdf99;
+            font-weight: bold;
+            text-shadow: 0 0 8px rgba(255, 200, 100, 0.8);
+        }
+
+        .night-message .star-icon {
+            display: inline-block;
+            animation: twinkle 1.5s infinite;
+        }
+
+        @keyframes twinkle {
+            0%, 100% { opacity: 0.6; transform: scale(1); }
+            50% { opacity: 1; transform: scale(1.2); }
+        }
+
+        @media (max-width: 700px) {
+            .night-message { font-size: 0.7rem; bottom: 15px; padding: 6px 18px; }
+        }
+    </style>
+</head>
+<body>
+<div class="garden-container">
+    <canvas id="skyCanvas"></canvas>
+    <canvas id="groundCanvas"></canvas>
+    <canvas id="flowerCanvas"></canvas>
+    <canvas id="constellationCanvas"></canvas>
+    <div class="night-message">
+        <span class="star-icon">✨</span> <span>Hover over any flower</span> — watch constellations appear in the night sky <span class="star-icon">🌙</span>
+    </div>
+</div>
+
+<script>
+    (function() {
+        // ---- Canvas References ----
+        const skyCanvas = document.getElementById('skyCanvas');
+        const groundCanvas = document.getElementById('groundCanvas');
+        const flowerCanvas = document.getElementById('flowerCanvas');
+        const constellationCanvas = document.getElementById('constellationCanvas');
+        
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+        
+        let skyCtx, groundCtx, flowerCtx, constCtx;
+        
+        function setCanvasSize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            
+            skyCanvas.width = width;
+            skyCanvas.height = height;
+            groundCanvas.width = width;
+            groundCanvas.height = height;
+            flowerCanvas.width = width;
+            flowerCanvas.height = height;
+            constellationCanvas.width = width;
+            constellationCanvas.height = height;
+            
+            skyCtx = skyCanvas.getContext('2d');
+            groundCtx = groundCanvas.getContext('2d');
+            flowerCtx = flowerCanvas.getContext('2d');
+            constCtx = constellationCanvas.getContext('2d');
+            
+            initStarfield();
+            initGarden();
+            drawGround();
+            drawAllFlowers();
+        }
+        
+        // ==================== GARDEN WITH STEMS, BRANCHES & LEAVES ====================
+        let flowers = [];
+        
+        const flowerPalette = [
+            {petal: '#ffb7c5', center: '#ff6b6b', secondary: '#ff8faf', glow: 'rgba(255, 183, 197, 0.7)'},
+            {petal: '#c084fc', center: '#a855f7', secondary: '#d9a6ff', glow: 'rgba(192, 132, 252, 0.7)'},
+            {petal: '#6ee7b7', center: '#10b981', secondary: '#9bf5cf', glow: 'rgba(110, 231, 183, 0.7)'},
+            {petal: '#fde047', center: '#eab308', secondary: '#fff0aa', glow: 'rgba(253, 224, 71, 0.7)'},
+            {petal: '#f9a8d4', center: '#ec489a', secondary: '#ffccee', glow: 'rgba(249, 168, 212, 0.7)'},
+            {petal: '#7dd3fc', center: '#0ea5e9', secondary: '#b0e4ff', glow: 'rgba(125, 211, 252, 0.7)'},
+            {petal: '#fb923c', center: '#f97316', secondary: '#ffc48a', glow: 'rgba(251, 146, 60, 0.7)'},
+            {petal: '#e9c46a', center: '#e76f51', secondary: '#f4e3a7', glow: 'rgba(233, 196, 106, 0.7)'}
+        ];
+        
+        function initGarden() {
+            flowers = [];
+            const groundY = height - 45;
+            const marginX = 55;
+            const flowerCount = Math.min(20, Math.floor(width / 75) + 12);
+            
+            for (let i = 0; i < flowerCount; i++) {
+                let x, overlap;
+                let attempts = 0;
+                do {
+                    overlap = false;
+                    x = marginX + Math.random() * (width - marginX * 2);
+                    for (let f of flowers) {
+                        if (Math.abs(f.x - x) < 70) overlap = true;
+                    }
+                    attempts++;
+                    if (attempts > 60) break;
+                } while (overlap);
+                
+                const colorIdx = Math.floor(Math.random() * flowerPalette.length);
+                const size = 24 + Math.random() * 15;
+                const stemHeight = 48 + Math.random() * 38;
+                const yPos = groundY - 8 - Math.random() * 35;
+                
+                // Leaves along stem
+                const leafPositions = [];
+                const leafCount = 2 + Math.floor(Math.random() * 2);
+                for (let l = 0; l < leafCount; l++) {
+                    leafPositions.push({
+                        yOffset: 12 + Math.random() * (stemHeight - 18),
+                        side: Math.random() > 0.5 ? 1 : -1,
+                        size: 7 + Math.random() * 11,
+                        angle: 0.4 + Math.random() * 0.9
+                    });
+                }
+                
+                // Small branches
+                const branches = [];
+                const branchCount = Math.floor(Math.random() * 2);
+                for (let b = 0; b < branchCount; b++) {
+                    branches.push({
+                        yOffset: 18 + Math.random() * (stemHeight - 22),
+                        length: 12 + Math.random() * 20,
+                        angle: (Math.random() * 0.9 - 0.3)
+                    });
+                }
+                
+                flowers.push({
+                    x, y: yPos, radius: size, colorIdx,
+                    stemHeight: stemHeight,
+                    leafPositions: leafPositions,
+                    branches: branches,
+                    angleOffset: Math.random() * Math.PI * 2,
+                    petalCount: 6,
+                    wobble: Math.random() * 0.3,
+                    swayPhase: Math.random() * 100
+                });
+            }
+            
+            // Ensure we have enough flowers
+            if (flowers.length < 10) {
+                for (let i=0; i<6; i++) {
+                    flowers.push({
+                        x: 80 + i*100, y: height-58, radius: 28, colorIdx: i%flowerPalette.length,
+                        stemHeight: 52, leafPositions: [{yOffset:22, side:1, size:9, angle:0.7}],
+                        branches: [], angleOffset: i, petalCount:6, wobble:0.2, swayPhase: i
+                    });
+                }
+            }
+        }
+        
+        // Draw stems, leaves, branches
+        function drawStemAndLeaves(ctx, flower, time, windSway) {
+            const { x, y, stemHeight, leafPositions, branches, swayPhase } = flower;
+            const stemTopY = y - stemHeight;
+            const baseX = x + windSway * 2.5;
+            
+            ctx.save();
+            ctx.shadowBlur = 3;
+            ctx.shadowColor = 'rgba(0,0,0,0.3)';
+            
+            // Curved stem
+            ctx.beginPath();
+            ctx.moveTo(baseX, y);
+            const cp1x = baseX + (windSway * 1.5) - 2;
+            const cp1y = y - stemHeight * 0.4;
+            const cp2x = baseX + (windSway * 1.2) + 1;
+            const cp2y = y - stemHeight * 0.7;
+            ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, baseX + (windSway * 0.8), stemTopY);
+            ctx.lineWidth = 3.8;
+            ctx.strokeStyle = '#4f7240';
+            ctx.stroke();
+            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = '#6e9a4a';
+            ctx.stroke();
+            
+            // Branches
+            for (let branch of branches) {
+                const branchY = y - branch.yOffset;
+                const branchStartX = baseX + (windSway * (branch.yOffset / stemHeight));
+                const branchAngle = branch.angle + (Math.sin(time * 0.003 + swayPhase) * 0.12);
+                const endX = branchStartX + Math.cos(branchAngle) * branch.length;
+                const endY = branchY - Math.sin(branchAngle) * branch.length * 0.6;
+                ctx.beginPath();
+                ctx.moveTo(branchStartX, branchY);
+                ctx.lineTo(endX, endY);
+                ctx.lineWidth = 2.2;
+                ctx.strokeStyle = '#608a42';
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.ellipse(endX, endY, 3.5, 5, branchAngle+0.6, 0, Math.PI*2);
+                ctx.fillStyle = '#7dab58';
+                ctx.fill();
+            }
+            
+            // Leaves
+            for (let leaf of leafPositions) {
+                const leafY = y - leaf.yOffset;
+                const leafX = baseX + (windSway * (leaf.yOffset / stemHeight)) + (leaf.side * leaf.size * 0.6);
+                ctx.save();
+                ctx.translate(leafX, leafY);
+                ctx.rotate(leaf.angle * leaf.side + Math.sin(time * 0.004 + leaf.yOffset) * 0.1);
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.quadraticCurveTo(leaf.size * 0.65, -leaf.size * 0.55, leaf.size, 0);
+                ctx.quadraticCurveTo(leaf.size * 0.55, leaf.size * 0.45, 0, 0);
+                ctx.fillStyle = '#72a54a';
+                ctx.fill();
+                ctx.fillStyle = '#93c96a';
+                ctx.beginPath();
+                ctx.ellipse(leaf.size*0.35, -leaf.size*0.2, leaf.size*0.3, leaf.size*0.2, 0, 0, Math.PI*2);
+                ctx.fill();
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+        
+        // Draw flower bloom
+        function drawFlowerBloom(ctx, flower, time, windSway) {
+            const { x, y, radius, colorIdx, angleOffset, petalCount, stemHeight } = flower;
+            const colors = flowerPalette[colorIdx];
+            const flowerBaseY = y - stemHeight;
+            const swayX = x + windSway * 3.5;
+            
+            ctx.save();
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = colors.glow;
+            
+            const petalLength = radius * 1.08;
+            const petalWidth = radius * 0.78;
+            const wave = Math.sin(time * 0.0032 + angleOffset) * 0.12;
+            
+            for (let i = 0; i < petalCount; i++) {
+                const angle = (i / petalCount) * Math.PI * 2 + wave + angleOffset;
+                const cx = swayX + Math.cos(angle) * (radius * 0.32);
+                const cy = flowerBaseY + Math.sin(angle) * (radius * 0.32);
+                const tipX = swayX + Math.cos(angle) * petalLength;
+                const tipY = flowerBaseY + Math.sin(angle) * petalLength;
+                
+                const leftAngle = angle + Math.PI / 5.2;
+                const rightAngle = angle - Math.PI / 5.2;
+                const leftX = cx + Math.cos(leftAngle) * petalWidth;
+                const leftY = cy + Math.sin(leftAngle) * petalWidth;
+                const rightX = cx + Math.cos(rightAngle) * petalWidth;
+                const rightY = cy + Math.sin(rightAngle) * petalWidth;
+                
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.quadraticCurveTo(leftX, leftY, tipX, tipY);
+                ctx.quadraticCurveTo(rightX, rightY, cx, cy);
+                
+                const grad = ctx.createLinearGradient(cx, cy, tipX, tipY);
+                grad.addColorStop(0, colors.petal);
+                grad.addColorStop(1, colors.secondary);
+                ctx.fillStyle = grad;
+                ctx.fill();
+                ctx.strokeStyle = `rgba(60,30,10,0.12)`;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+            
+            // Center
+            const gradCenter = ctx.createRadialGradient(swayX-2, flowerBaseY-2, 3, swayX, flowerBaseY, radius*0.45);
+            gradCenter.addColorStop(0, colors.center);
+            gradCenter.addColorStop(1, '#b87a4a');
+            ctx.beginPath();
+            ctx.arc(swayX, flowerBaseY, radius * 0.43, 0, Math.PI*2);
+            ctx.fillStyle = gradCenter;
+            ctx.fill();
+            
+            // Stamens
+            for(let s=0; s<8; s++) {
+                let ang = (s/8)*Math.PI*2 + time*0.009;
+                let sx = swayX + Math.cos(ang)*radius*0.29;
+                let sy = flowerBaseY + Math.sin(ang)*radius*0.29;
+                ctx.beginPath();
+                ctx.arc(sx, sy, radius*0.085, 0, Math.PI*2);
+                ctx.fillStyle = '#FFE9A0';
+                ctx.fill();
+            }
+            ctx.beginPath();
+            ctx.arc(swayX, flowerBaseY, radius*0.19, 0, Math.PI*2);
+            ctx.fillStyle = '#ffefb0';
+            ctx.fill();
+            ctx.restore();
+        }
+        
+        function drawAllFlowers() {
+            if (!flowerCtx) return;
+            flowerCtx.clearRect(0, 0, width, height);
+            const time = performance.now();
+            const wind = Math.sin(time * 0.0016) * 1.3;
+            
+            for (let i = 0; i < flowers.length; i++) {
+                drawStemAndLeaves(flowerCtx, flowers[i], time, wind);
+            }
+            for (let i = 0; i < flowers.length; i++) {
+                drawFlowerBloom(flowerCtx, flowers[i], time, wind);
+            }
+            
+            // Hover highlight
+            if (hoveredFlowerIndex >= 0 && flowers[hoveredFlowerIndex]) {
+                const f = flowers[hoveredFlowerIndex];
+                const bloomY = f.y - f.stemHeight;
+                const glowX = f.x + wind * 3.5;
+                flowerCtx.save();
+                flowerCtx.shadowBlur = 28;
+                flowerCtx.shadowColor = `rgba(255, 210, 120, 0.9)`;
+                flowerCtx.beginPath();
+                flowerCtx.arc(glowX, bloomY, f.radius + 14, 0, Math.PI*2);
+                flowerCtx.fillStyle = "rgba(255, 215, 100, 0.22)";
+                flowerCtx.fill();
+                flowerCtx.restore();
+            }
+        }
+        
+        // ==================== GROUND LAYER ====================
+        function drawGround() {
+            if (!groundCtx) return;
+            groundCtx.clearRect(0, 0, width, height);
+            
+            // Dark soil gradient
+            const grad = groundCtx.createLinearGradient(0, height-120, 0, height);
+            grad.addColorStop(0, '#1f2f1a');
+            grad.addColorStop(1, '#0e1a0c');
+            groundCtx.fillStyle = grad;
+            groundCtx.fillRect(0, height-130, width, 130);
+            
+            // Earth texture
+            for (let i=0; i<400; i++) {
+                groundCtx.beginPath();
+                groundCtx.arc(10 + Math.random() * (width-20), height - 55 - Math.random() * 95, 1 + Math.random() * 4, 0, Math.PI*2);
+                groundCtx.fillStyle = `rgba(45, 65, 35, ${0.25 + Math.random()*0.5})`;
+                groundCtx.fill();
+            }
+            
+            // Grass blades
+            groundCtx.strokeStyle = '#5d9545';
+            groundCtx.lineWidth = 1.6;
+            for (let g=0; g<500; g++) {
+                const gx = Math.random() * width;
+                const gy = height - 40 - Math.random() * 70;
+                groundCtx.beginPath();
+                groundCtx.moveTo(gx, gy);
+                groundCtx.quadraticCurveTo(gx + (Math.random()-0.5)*14, gy-12, gx + (Math.random()-0.5)*10, gy-28);
+                groundCtx.strokeStyle = `rgba(90, 145, 65, ${0.4+Math.random()*0.6})`;
+                groundCtx.stroke();
+            }
+            
+            // Tiny flowers / clovers
+            for (let c=0; c<120; c++) {
+                groundCtx.beginPath();
+                groundCtx.arc(5+Math.random()*width, height-32+Math.random()*40, 2+Math.random()*3, 0, Math.PI*2);
+                groundCtx.fillStyle = `rgba(210, 180, 100, ${0.3+Math.random()*0.5})`;
+                groundCtx.fill();
+            }
+        }
+        
+        // ==================== NIGHT SKY WITH STARS ====================
+        let starField = [];
+        const STAR_COUNT = 450;
+        
+        function initStarfield() {
+            starField = [];
+            for (let i=0; i<STAR_COUNT; i++) {
+                starField.push({
+                    x: Math.random() * width,
+                    y: Math.random() * (height * 0.75), // stars only in upper sky
+                    radius: 1 + Math.random() * 2.8,
+                    alpha: 0.3 + Math.random() * 0.8,
+                    twinkleSpeed: 0.3 + Math.random() * 2.2,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+        }
+        
+        function drawSky() {
+            if (!skyCtx) return;
+            // Night gradient sky
+            const grad = skyCtx.createLinearGradient(0, 0, 0, height * 0.7);
+            grad.addColorStop(0, '#030614');
+            grad.addColorStop(0.6, '#11172b');
+            grad.addColorStop(1, '#1a2538');
+            skyCtx.fillStyle = grad;
+            skyCtx.fillRect(0, 0, width, height);
+            
+            const now = Date.now() / 1000;
+            for (let s of starField) {
+                const twinkle = 0.5 + 0.5 * (Math.sin(now * s.twinkleSpeed + s.phase) * 0.5 + 0.5);
+                let alpha = Math.min(0.95, s.alpha * (0.6 + twinkle * 0.7));
+                skyCtx.beginPath();
+                skyCtx.arc(s.x, s.y, s.radius, 0, Math.PI*2);
+                skyCtx.fillStyle = `rgba(255, 245, 210, ${alpha*0.9})`;
+                skyCtx.fill();
+                if (twinkle > 0.85) {
+                    skyCtx.beginPath();
+                    skyCtx.arc(s.x, s.y, s.radius*1.5, 0, Math.PI*2);
+                    skyCtx.fillStyle = `rgba(255, 240, 180, 0.3)`;
+                    skyCtx.fill();
+                }
+            }
+            
+            // Moon
+            skyCtx.save();
+            skyCtx.shadowBlur = 45;
+            skyCtx.shadowColor = 'rgba(255, 220, 120, 0.5)';
+            skyCtx.beginPath();
+            skyCtx.arc(width-65, 70, 35, 0, Math.PI*2);
+            skyCtx.fillStyle = `rgba(255, 245, 180, 0.25)`;
+            skyCtx.fill();
+            skyCtx.beginPath();
+            skyCtx.arc(width-60, 65, 18, 0, Math.PI*2);
+            skyCtx.fillStyle = `rgba(255, 250, 200, 0.85)`;
+            skyCtx.fill();
+            skyCtx.restore();
+            
+            // Soft clouds
+            for (let i=0; i<8; i++) {
+                skyCtx.beginPath();
+                skyCtx.ellipse(80 + i*130 + Math.sin(now)*20, 45 + i*15, 55, 28, 0, 0, Math.PI*2);
+                skyCtx.fillStyle = `rgba(70, 80, 110, 0.12)`;
+                skyCtx.fill();
+            }
+        }
+        
+        // ==================== CONSTELLATIONS IN THE SKY ====================
+        const constellationsLibrary = [
+            { name: "ORION'S BELT", stars: [[0,0], [40,5], [80,0], [35,-45], [70,-40], [15,-25]], connections: [[0,1],[1,2],[2,3],[3,4],[4,1],[0,5]] },
+            { name: "LYRA", stars: [[0,0], [35,-20], [70,5], [45,28], [15,22], [50,-38]], connections: [[0,1],[1,2],[2,3],[3,4],[4,0],[1,5]] },
+            { name: "CYGNUS", stars: [[25,0], [5,28], [0,55], [30,70], [60,55], [55,28], [45,15]], connections: [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[1,5]] },
+            { name: "CASSIOPEIA", stars: [[0,30], [35,10], [70,30], [105,10], [140,30]], connections: [[0,1],[1,2],[2,3],[3,4]] },
+            { name: "DRACO", stars: [[0,20], [38,5], [72,22], [106,8], [134,25], [98,45], [62,42]], connections: [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,1]] },
+            { name: "PEGASUS", stars: [[0,10], [42,0], [84,10], [126,0], [84,42]], connections: [[0,1],[1,2],[2,3],[2,4]] },
+            { name: "AQUILA", stars: [[0,20], [35,-5], [70,15], [105,0], [70,45]], connections: [[0,1],[1,2],[2,3],[2,4]] },
+            { name: "URSA MINOR", stars: [[40,0], [20,32], [0,48], [40,68], [80,48], [60,32]], connections: [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0]] }
+        ];
+        
+        function getRandomConstellation() {
+            const idx = Math.floor(Math.random() * constellationsLibrary.length);
+            const pattern = constellationsLibrary[idx];
+            return {
+                starsRel: pattern.stars.map(s => ({x: s[0], y: s[1]})),
+                connections: pattern.connections.map(c => ({from: c[0], to: c[1]})),
+                name: pattern.name
+            };
+        }
+        
+        // Generate constellation in the SKY (upper part of canvas)
+        function generateConstellationInSky() {
+            const constell = getRandomConstellation();
+            // Place constellation in the upper 60% of the screen, with random offset
+            const skyRegionY = height * 0.15 + Math.random() * (height * 0.45);
+            const skyRegionX = 80 + Math.random() * (width - 160);
+            
+            let scale = 0.9 + Math.random() * 0.8;
+            let offsetX = skyRegionX;
+            let offsetY = skyRegionY;
+            
+            const starsWorld = constell.starsRel.map(star => ({
+                x: offsetX + star.x * scale * 1.2,
+                y: offsetY + star.y * scale * 0.9
+            }));
+            
+            // Ensure stars stay within sky area
+            for(let s of starsWorld) {
+                s.x = Math.min(width - 35, Math.max(35, s.x));
+                s.y = Math.min(height * 0.75, Math.max(45, s.y));
+            }
+            return { starsWorld, connections: constell.connections, name: constell.name };
+        }
+        
+        let hoveredFlowerIndex = -1;
+        let activeConstellation = null;
+        let constellationAnimProgress = 0;
+        let currentConstellationName = "";
+        
+        function drawConstellationInSky() {
+            if (!constCtx) return;
+            constCtx.clearRect(0, 0, width, height);
+            
+            if (activeConstellation && constellationAnimProgress > 0.02) {
+                const opacity = Math.min(1, constellationAnimProgress);
+                const alphaVal = opacity * 0.96;
+                const stars = activeConstellation.starsWorld;
+                const conns = activeConstellation.connections;
+                
+                constCtx.save();
+                constCtx.shadowBlur = 14;
+                constCtx.shadowColor = `rgba(100, 160, 255, 0.8)`;
+                
+                // Draw connecting lines (ethereal)
+                for (let conn of conns) {
+                    const p1 = stars[conn.from];
+                    const p2 = stars[conn.to];
+                    if (p1 && p2) {
+                        constCtx.beginPath();
+                        constCtx.moveTo(p1.x, p1.y);
+                        constCtx.lineTo(p2.x, p2.y);
+                        constCtx.strokeStyle = `rgba(130, 190, 255, ${0.65 * alphaVal})`;
+                        constCtx.lineWidth = 2.4 * opacity;
+                        constCtx.stroke();
+                    }
+                }
+                
+                // Draw constellation stars with glow
+                for (let i = 0; i < stars.length; i++) {
+                    const star = stars[i];
+                    const pulse = 0.7 + Math.sin(Date.now() * 0.005 + i) * 0.4;
+                    const rad = 5.5 * opacity * (0.7 + pulse * 0.5);
+                    constCtx.beginPath();
+                    constCtx.arc(star.x, star.y, rad, 0, Math.PI*2);
+                    constCtx.fillStyle = `rgba(255, 235, 170, ${0.95 * alphaVal})`;
+                    constCtx.fill();
+                    constCtx.beginPath();
+                    constCtx.arc(star.x, star.y, rad * 0.55, 0, Math.PI*2);
+                    constCtx.fillStyle = `rgba(255, 255, 220, 1)`;
+                    constCtx.fill();
+                    
+                    // Extra sparkle
+                    constCtx.beginPath();
+                    constCtx.arc(star.x - 1.2, star.y - 1.2, rad * 0.35, 0, Math.PI*2);
+                    constCtx.fillStyle = `rgba(255, 255, 200, 0.9)`;
+                    constCtx.fill();
+                }
+                
+                // Constellation name label floating near center
+                if (opacity > 0.4 && stars.length) {
+                    let avgX = stars.reduce((s,p)=>s+p.x,0)/stars.length;
+                    let avgY = stars.reduce((s,p)=>s+p.y,0)/stars.length - 22;
+                    constCtx.font = `600 ${Math.floor(14 + opacity * 8)}px "Segoe UI", "Poppins", monospace`;
+                    constCtx.shadowBlur = 8;
+                    constCtx.fillStyle = `rgba(210, 225, 255, ${0.9 * opacity})`;
+                    constCtx.shadowColor = "rgba(0,0,0,0.5)";
+                    constCtx.fillText(`✧ ${activeConstellation.name} ✧`, avgX - 55, avgY);
+                    
+                    // Subtitle
+                    constCtx.font = `400 ${Math.floor(10)}px monospace`;
+                    constCtx.fillStyle = `rgba(180, 200, 240, ${0.7 * opacity})`;
+                    constCtx.fillText("celestial vision", avgX - 38, avgY + 18);
+                }
+                constCtx.restore();
+            }
+        }
+        
+        function animateConstellationFade() {
+            if (hoveredFlowerIndex !== -1 && flowers[hoveredFlowerIndex]) {
+                // Flower is being hovered - constellation appears in sky
+                if (constellationAnimProgress < 0.05) {
+                    // Generate new constellation in sky when starting hover
+                    activeConstellation = generateConstellationInSky();
+                }
+                constellationAnimProgress = Math.min(1, constellationAnimProgress + 0.055);
+            } else {
+                constellationAnimProgress = Math.max(0, constellationAnimProgress - 0.045);
+                if (constellationAnimProgress <= 0.01) {
+                    activeConstellation = null;
+                }
+            }
+            drawConstellationInSky();
+            requestAnimationFrame(animateConstellationFade);
+        }
+        
+        // ==================== HOVER DETECTION ====================
+        function getHoveredFlower(mx, my) {
+            const wind = Math.sin(performance.now() * 0.0016) * 1.3;
+            for (let i = 0; i < flowers.length; i++) {
+                const f = flowers[i];
+                const bloomY = f.y - f.stemHeight;
+                const swayX = f.x + wind * 3.5;
+                const dx = mx - swayX;
+                const dy = my - bloomY;
+                if (Math.hypot(dx, dy) < f.radius + 18) return i;
+            }
+            return -1;
+        }
+        
+        function onMouseMove(e) {
+            const rect = flowerCanvas.getBoundingClientRect();
+            const scaleX = flowerCanvas.width / rect.width;
+            const scaleY = flowerCanvas.height / rect.height;
+            let canvasX = (e.clientX - rect.left) * scaleX;
+            let canvasY = (e.clientY - rect.top) * scaleY;
+            canvasX = Math.min(width, Math.max(0, canvasX));
+            canvasY = Math.min(height, Math.max(0, canvasY));
+            
+            const newHover = getHoveredFlower(canvasX, canvasY);
+            if (newHover !== hoveredFlowerIndex) {
+                hoveredFlowerIndex = newHover;
+                drawAllFlowers();
+            }
+        }
+        
+        function onTouchMove(e) {
+            e.preventDefault();
+            const rect = flowerCanvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            const scaleX = flowerCanvas.width / rect.width;
+            const scaleY = flowerCanvas.height / rect.height;
+            let canvasX = (touch.clientX - rect.left) * scaleX;
+            let canvasY = (touch.clientY - rect.top) * scaleY;
+            canvasX = Math.min(width, Math.max(0, canvasX));
+            canvasY = Math.min(height, Math.max(0, canvasY));
+            const newHover = getHoveredFlower(canvasX, canvasY);
+            if (newHover !== hoveredFlowerIndex) {
+                hoveredFlowerIndex = newHover;
+                drawAllFlowers();
+            }
+        }
+        
+        // ==================== MAIN ANIMATION LOOP ====================
+        function fullAnimationLoop() {
+            drawSky();
+            drawGround();
+            drawAllFlowers();
+            requestAnimationFrame(fullAnimationLoop);
+        }
+        
+        // Event binding
+        window.addEventListener('resize', () => {
+            setCanvasSize();
+            initStarfield();
+            initGarden();
+            drawGround();
+            drawAllFlowers();
+            if (activeConstellation && hoveredFlowerIndex !== -1) {
+                activeConstellation = generateConstellationInSky();
+            }
+        });
+        
+        flowerCanvas.addEventListener('mousemove', onMouseMove);
+        flowerCanvas.addEventListener('mouseleave', () => {
+            hoveredFlowerIndex = -1;
+            drawAllFlowers();
+        });
+        flowerCanvas.addEventListener('touchmove', onTouchMove, {passive: false});
+        flowerCanvas.addEventListener('touchend', () => {
+            hoveredFlowerIndex = -1;
+            drawAllFlowers();
+        });
+        flowerCanvas.addEventListener('touchstart', (e) => { e.preventDefault(); onTouchMove(e); });
+        
+        setCanvasSize();
+        animateConstellationFade();
+        fullAnimationLoop();
+    })();
+</script>
+</body>
+</html>
